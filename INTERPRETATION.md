@@ -6,11 +6,11 @@ This file is entirely yours — `bot.py` never reads or writes it. `FACTS.md`, t
 
 ## Part 2 — Logins by day of week
 
-[Does the day-of-week pattern make sense? Does the chart make anything easier to see than the numbers alone?]
+[Does the day-of-week pattern make sense? Does the chart make anything easier to see than the numbers alone?]  Yes, the pattern makes sense since it more likely that people are trying to log in during the weekday rather than the weekend. It a lot easier to understand in the chart since it provides a visual image rather than a bunch of numbers.
 
 ## Part 3 — The failure-rate list
 
-[What did you notice at the very top of the username failure-rate ranking, and why is it suspicious?]
+[What did you notice at the very top of the username failure-rate ranking, and why is it suspicious?]  The user at the top of the username failure is the admin. This is suspicious because they had 100% failure, meaning it could be someone trying to break in.
 
 **Post-termination logins:** [A sentence or two describing what you found.]
 
