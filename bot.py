@@ -427,6 +427,114 @@ def non_employees(log, emp, facts):
     facts.append("\nDetail: `output/non_employee_logins.csv`\n")
 
 
+# --------------------------------------- PART 3 (as specified by handout) ---
+def logins_after_termination(log, emp, facts):
+    """Every login dated one or more days after the employee's EndDate."""
+    j = log.merge(emp[["UserName", "FirstName", "LastName", "EndDate"]],
+                  on="UserName", how="inner")
+    hits = j[j["EndDate"].notna()
+             & ((j["Date"] - j["EndDate"]).dt.days >= 1)].copy()
+    hits["EmployeeName"] = hits["FirstName"] + " " + hits["LastName"]
+    hits["EndDate"] = fmt_date(hits["EndDate"])
+    hits["LoginDate"] = fmt_date(hits["Date"])
+    out = (hits[["LogEntry", "EmployeeName", "EndDate", "LoginDate",
+                 "LoginSuccess"]]
+           .sort_values("LogEntry"))
+    out.to_csv(OUT_DIR / "logins_after_termination.csv", index=False)
+
+    summ = (out.groupby(["EmployeeName", "EndDate"])
+               .agg(Logins=("LogEntry", "size"),
+                    Succeeded=("LoginSuccess", lambda s: (s == "Success").sum()),
+                    Failed=("LoginSuccess", lambda s: (s == "Failure").sum()),
+                    FirstLoginDate=("LoginDate", "min"),
+                    LastLoginDate=("LoginDate", "max"))
+               .reset_index().sort_values("Logins", ascending=False))
+
+    facts.append("\n### Logins after termination\n\n")
+    facts.append("Rule: the login's Date is one or more days after the "
+                 "employee's EndDate.\n\n")
+    facts.append(f"- Logins: {len(out):,} "
+                 f"({(out['LoginSuccess'] == 'Success').sum():,} succeeded, "
+                 f"{(out['LoginSuccess'] == 'Failure').sum():,} failed)\n")
+    facts.append(f"- Employees: {out['EmployeeName'].nunique()}\n\n")
+    facts.append("By employee:\n\n")
+    facts.append(md_table(summ))
+    facts.append(f"\n<details>\n<summary>Every login after termination "
+                 f"({len(out):,} rows, sorted by LogEntry; also in "
+                 f"<code>output/logins_after_termination.csv</code>)"
+                 f"</summary>\n\n")
+    facts.append(md_table(out))
+    facts.append("\n</details>\n")
+
+
+def inactive_as_of_dec1(log, emp, facts, as_of="2022-12-01", days=30):
+    """Not-terminated employees with at least one login whose last login
+    is 30+ days before the as-of date."""
+    as_of = pd.Timestamp(as_of)
+    active = emp.loc[emp["EndDate"].isna(), ["UserName"]]
+    last = (log.merge(active, on="UserName", how="inner")
+               .groupby("UserName")["Date"].max()
+               .rename("LastLoginDate").reset_index())
+    last["TimeToLogin"] = (as_of - last["LastLoginDate"]).dt.days
+    out = (last[last["TimeToLogin"] >= days]
+           .sort_values("TimeToLogin", ascending=False))
+    out["LastLoginDate"] = fmt_date(out["LastLoginDate"])
+    out.to_csv(OUT_DIR / "inactive_as_of_2022-12-01.csv", index=False)
+
+    facts.append(f"\n### Inactive accounts as of {as_of:%Y-%m-%d}\n\n")
+    facts.append(f"Rule: blank EndDate, at least one login attempt in the "
+                 f"log, and last login attempt {days} or more days before "
+                 f"{as_of:%Y-%m-%d}. TimeToLogin = days from LastLoginDate "
+                 f"to {as_of:%Y-%m-%d}.\n\n")
+    facts.append(f"- Not-terminated employees with at least one login: "
+                 f"{len(last):,}\n")
+    facts.append(f"- Inactive {days}+ days: {len(out):,}\n\n")
+    facts.append(md_table(out))
+
+
+def unmatched_username_logins(log, emp, facts):
+    """Login attempts whose UserName is not in the employee file."""
+    hits = log[~log["UserName"].isin(emp["UserName"])]
+    succeeded = int(hits["Success"].sum())
+    failed = int((~hits["Success"]).sum())
+    by_country = (hits.loc[~hits["Success"], "Country"].value_counts()
+                     .rename_axis("Country").reset_index(name="FailedAttempts"))
+    by_country["ShareOfFailures"] = (by_country["FailedAttempts"] / failed
+                                     ).map(lambda v: f"{v:.2%}")
+    by_country.to_csv(OUT_DIR / "unmatched_failures_by_country.csv",
+                      index=False)
+
+    facts.append("\n### Login attempts with no matching employee\n\n")
+    facts.append(f"- Attempts: {len(hits):,}\n")
+    facts.append(f"- Usernames involved: "
+                 f"{', '.join(sorted(hits['UserName'].unique()))}\n")
+    facts.append(f"- Succeeded: {succeeded:,}\n")
+    facts.append(f"- Failed: {failed:,}\n\n")
+    facts.append(f"Failures by country ({len(by_country)} countries; also in "
+                 "`output/unmatched_failures_by_country.csv`):\n\n")
+    facts.append(md_table(by_country))
+
+
+# ----------------------------------------- PART 4: MISSING LOG ENTRIES ------
+def missing_log_entries(log, facts):
+    """Every LogEntry number missing between the first and last ID."""
+    ids = log["LogEntry"]
+    expected = np.arange(ids.min(), ids.max() + 1)
+    missing = np.setdiff1d(expected, ids.to_numpy())  # sorted ascending
+    pd.DataFrame({"MissingLogEntry": missing}).to_csv(
+        OUT_DIR / "missing_log_entries.csv", index=False)
+
+    facts.append("\n## Part 4 - Missing LogEntry numbers\n\n")
+    facts.append(f"- LogEntry range: {ids.min():,} to {ids.max():,} "
+                 f"({len(expected):,} numbers expected)\n")
+    facts.append(f"- Rows present: {len(ids):,} "
+                 f"(duplicate LogEntry values: {ids.duplicated().sum():,})\n")
+    facts.append(f"- **Missing LogEntry numbers: {len(missing):,}**\n")
+    facts.append(f"- First missing: {missing.min():,}; last missing: "
+                 f"{missing.max():,}\n")
+    facts.append("- Full list, ascending: `output/missing_log_entries.csv`\n")
+
+
 # ------------------------------------------------- PART 4: MISSING IDs ------
 def missing_records(log, emp, facts):
     log = log.sort_values("LogEntry").reset_index(drop=True)
@@ -620,6 +728,10 @@ def main():
     post_termination(log, emp, facts)
     inactive_accounts(log, emp, facts)
     non_employees(log, emp, facts)
+    logins_after_termination(log, emp, facts)
+    inactive_as_of_dec1(log, emp, facts)
+    unmatched_username_logins(log, emp, facts)
+    missing_log_entries(log, facts)
     missing_records(log, emp, facts)
     holidays(log, facts)
     travel(log, emp, facts)

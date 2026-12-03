@@ -12,11 +12,11 @@ This file is entirely yours — `bot.py` never reads or writes it. `FACTS.md`, t
 
 [What did you notice at the very top of the username failure-rate ranking, and why is it suspicious?]
 
-**Post-termination logins:** [A sentence or two describing what you found.]
+**Post-termination logins:** There were 4,595 logins (3,413 succeeded, 1,182 failed) dated at least one day after the employee's EndDate, spread across 5 terminated employees. Four of them left between September 28 and November 22, 2022 and their logins continued into November 29–30, 2022; the fifth, Kameko Mathwen, has an EndDate of September 14, 2013 and accounts for 3,255 of these logins between May 2 and November 30, 2022.
 
-**Inactive accounts (30+ days, not terminated):** [A sentence or two describing what you found.]
+**Inactive accounts (30+ days, not terminated):** Of the 466 not-terminated employees with at least one login, 2 had not logged in for 30 or more days as of December 1, 2022: AFilon70 (last login August 16, 2022; 107 days) and EJeanneau51 (last login October 17, 2022; 45 days).
 
-**Non-employee logins:** [A sentence or two describing what you found.]
+**Non-employee logins:** 1,277 login attempts used a username that is not in the employee file, all of them under the username "Admin". None succeeded; all 1,277 failed, and they came from 42 countries, none of them the United States, led by China (220), Canada (168) and Germany (159).
 
 ## Part 4 — Who deleted the records
 
