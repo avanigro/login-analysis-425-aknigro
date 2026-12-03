@@ -1,0 +1,8 @@
+UserName,FirstName,LastName,StartDate,EndDate,Issue
+NNemrow20,Norm,Nemrow,,,Blank StartDate
+ALewis1,Adolphus,Lewis,,,Blank StartDate
+DLunt07,Derek,Lunt,,,Blank StartDate
+CMiquelet93,Cross,Miquelet,2020-10-28,2020-10-27,EndDate before StartDate
+RFibbings28,Rosabelle,Fibbings,2013-01-21,2004-01-08,EndDate before StartDate
+BNatalie80,Bobbe,Natalie,2014-01-08,2013-12-29,EndDate before StartDate
+EGlossop59,Emmalee,Glossop,2019-01-04,2019-01-03,EndDate before StartDate
