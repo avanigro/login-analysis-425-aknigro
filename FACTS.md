@@ -50,6 +50,11 @@ Total login attempts by day of week:
 
 ![Total login attempts by day of week](charts/weekday_logins.png)
 
+## Employee logins
+
+- Rows in `output/employee_logins.csv`: 1,474 (one per employee on file)
+- Employees with no login attempts in the log (0 successful, 0 failed): 1,003
+
 ## Part 2 - Logins by day of week
 
 | Day | Attempts | Successes | Failures | FailureRate | DaysInPeriod | AvgAttemptsPerDay |
@@ -85,6 +90,8 @@ Chart: `charts/logins_by_day_of_week.png`
 | ZGirodias96 | 2,090 | 1,274 | 816 | 0.3904 | 1 |
 | LMaylor89 | 1,356 | 846 | 510 | 0.3761 | 1 |
 | MForrestor62 | 1,161 | 734 | 427 | 0.3678 | 1 |
+
+![Top 15 usernames by login failure rate](charts/failure_rate_top_usernames.png)
 
 ### Post-termination logins
 

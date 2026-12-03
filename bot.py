@@ -192,6 +192,35 @@ def login_summary(log, emp, facts):
                  "(charts/weekday_logins.png)\n")
 
 
+# ------------------------------------------------------ EMPLOYEE LOGINS ----
+def employee_logins(log, emp, facts):
+    """Every employee with their successful and failed login counts.
+
+    Left join from the employee file, so employees with no log rows are
+    kept. Their counts are a true 0 (no attempts), not missing data.
+    """
+    counts = (log.groupby("UserName")["Success"]
+                 .agg(SuccessfulLogins="sum", FailedLogins=lambda s: (~s).sum()))
+    out = emp[["UserName", "FirstName", "LastName"]].merge(
+        counts, left_on="UserName", right_index=True, how="left")
+    out["EmployeeName"] = out["FirstName"] + " " + out["LastName"]
+    for c in ("SuccessfulLogins", "FailedLogins"):
+        out[c] = out[c].fillna(0).astype(int)
+    out = (out[["UserName", "EmployeeName", "SuccessfulLogins",
+                "FailedLogins"]]
+           .sort_values(["SuccessfulLogins", "UserName"],
+                        ascending=[False, True]))
+    out.to_csv(OUT_DIR / "employee_logins.csv", index=False)
+
+    no_logins = int(((out["SuccessfulLogins"] == 0)
+                     & (out["FailedLogins"] == 0)).sum())
+    facts.append("\n## Employee logins\n\n")
+    facts.append(f"- Rows in `output/employee_logins.csv`: {len(out):,} "
+                 f"(one per employee on file)\n")
+    facts.append(f"- Employees with no login attempts in the log "
+                 f"(0 successful, 0 failed): {no_logins:,}\n")
+
+
 # ------------------------------------------------------ PART 2: WEEKDAYS ----
 def day_of_week(log, facts):
     log = log.assign(Day=log["Date"].dt.day_name())
@@ -245,6 +274,62 @@ def failure_rates(log, emp, facts):
                  f"{len(by_user)}; full list in "
                  "`output/failure_rate_by_user.csv`)\n\n")
     facts.append(md_table(by_user, max_rows=15))
+
+
+def failure_rate_chart(log, emp, facts, top_n=15):
+    """Horizontal bar chart of the highest-failure-rate usernames.
+
+    Bars are colored by whether the username is on the employee file, each
+    bar is labeled with its rate and attempt count, and a dashed line marks
+    the overall failure rate, so outliers at the top stand out.
+    """
+    rates = (log.groupby("UserName")["Success"]
+                .agg(Attempts="size", Failures=lambda s: (~s).sum()))
+    rates["FailureRate"] = rates["Failures"] / rates["Attempts"]
+    rates = rates.sort_values(["FailureRate", "Attempts"],
+                              ascending=[False, False]).head(top_n)
+    rates["IsEmployee"] = rates.index.isin(emp["UserName"])
+    overall = (~log["Success"]).mean()
+
+    employee_color, non_employee_color = "#257de0", "#f47230"
+    text_primary, text_secondary = "#191919", "#666666"
+
+    top = rates.iloc[::-1]  # highest rate drawn at the top
+    fig, ax = plt.subplots(figsize=(10, 7))
+    colors = np.where(top["IsEmployee"], employee_color, non_employee_color)
+    ax.barh(top.index, top["FailureRate"] * 100, color=colors, height=0.7)
+    for name, row in top.iterrows():
+        ax.text(row["FailureRate"] * 100 + 1, name,
+                f"{row['FailureRate']:.1%}  ({int(row['Attempts']):,} attempts)",
+                va="center", fontsize=9, color=text_primary)
+    ax.axvline(overall * 100, color=text_secondary, ls="--", lw=1.5)
+    ax.text(overall * 100 + 0.8, -0.9, f"All users: {overall:.2%}",
+            color=text_secondary, fontsize=9, va="center")
+
+    ax.set_xlim(0, 125)
+    ax.set_ylim(-1.5, len(top) - 0.4)
+    ax.set_xticks(range(0, 101, 20))
+    ax.xaxis.set_major_formatter(
+        matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:.0f}%"))
+    ax.set_xlabel("Failed attempts ÷ total attempts", color=text_secondary)
+    ax.set_title(f"Top {top_n} usernames by login failure rate",
+                 loc="left", color=text_primary)
+    ax.grid(axis="x", color="#e5e5e5", lw=0.8)
+    ax.set_axisbelow(True)
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    ax.tick_params(colors=text_secondary)
+    ax.legend(handles=[
+        matplotlib.patches.Patch(color=non_employee_color,
+                                 label="Not in employee file"),
+        matplotlib.patches.Patch(color=employee_color, label="Employee"),
+    ], loc="lower right", frameon=False)
+    fig.tight_layout()
+    fig.savefig(CHART_DIR / "failure_rate_top_usernames.png", dpi=150)
+    plt.close(fig)
+
+    facts.append(f"\n![Top {top_n} usernames by login failure rate]"
+                 "(charts/failure_rate_top_usernames.png)\n")
 
 
 def post_termination(log, emp, facts):
@@ -528,8 +613,10 @@ def main():
              "`python3 bot.py` to regenerate._\n\n"]
     data_quality(log, emp, facts)
     login_summary(log, emp, facts)
+    employee_logins(log, emp, facts)
     day_of_week(log, facts)
     failure_rates(log, emp, facts)
+    failure_rate_chart(log, emp, facts)
     post_termination(log, emp, facts)
     inactive_accounts(log, emp, facts)
     non_employees(log, emp, facts)
