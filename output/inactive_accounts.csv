@@ -1,0 +1,6 @@
+UserName,FirstName,LastName,StartDate,LastAttempt,LastSuccess,DaysSinceLastSuccess,Reason
+NNemrow20,Norm,Nemrow,,,,,Never appears in log
+ALewis1,Adolphus,Lewis,,,,,Never appears in log
+DLunt07,Derek,Lunt,,,,,Never appears in log
+AFilon70,Audre,Filon,2016-08-01,2022-08-16,2022-08-16,106,No successful login in 30+ days
+EJeanneau51,Evyn,Jeanneau,2010-11-01,2022-10-17,2022-10-17,44,No successful login in 30+ days
