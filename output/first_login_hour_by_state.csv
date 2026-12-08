@@ -1,0 +1,12 @@
+State,UserDays,MedianFirstHour,MeanFirstHour,UTCOffset,ExpectedIfCentralClock
+New Jersey,1387,8.0,8.41,-5,7.0
+Michigan,972,8.0,8.1,-5,7.0
+District of Columbia,698,9.0,9.01,-5,7.0
+Massachusetts,385,8.0,7.79,-5,7.0
+Illinois,49357,8.0,8.55,-6,8.0
+Kansas,1646,8.0,9.24,-6,8.0
+Minnesota,831,9.0,9.5,-6,8.0
+Texas,416,8.0,7.71,-6,8.0
+Missouri,397,7.0,7.17,-6,8.0
+Utah,5718,8.0,8.51,-7,9.0
+California,2589,8.0,8.17,-8,10.0

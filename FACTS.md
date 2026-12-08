@@ -4947,3 +4947,40 @@ Fastest flagged pairs (top 10):
 | MPiddlesden66 | 2022-11-14 | 20:59:35 | California | 2022-11-15 | 07:54:35 | Illinois | Failure | 1,782.4 | 10.9 | 163.3 |
 
 Chart: `charts/distance_vs_time.png`. Detail: `output/distance_flags.csv`
+
+## Part 7 - Own checks: timing and the log's clock
+
+Test: for each U.S. user-day, take the hour of the first login attempt and compare the median across states in 4 time zones (states with 300+ user-days). If LoginTime were one clock, the medians would differ by the time-zone gap.
+
+| State | UserDays | MedianFirstHour | MeanFirstHour | UTCOffset | ExpectedIfCentralClock |
+|---|---|---|---|---|---|
+| New Jersey | 1,387 | 8.0 | 8.4 | -5 | 7.0 |
+| Michigan | 972 | 8.0 | 8.1 | -5 | 7.0 |
+| District of Columbia | 698 | 9.0 | 9.0 | -5 | 7.0 |
+| Massachusetts | 385 | 8.0 | 7.8 | -5 | 7.0 |
+| Illinois | 49,357 | 8.0 | 8.6 | -6 | 8.0 |
+| Kansas | 1,646 | 8.0 | 9.2 | -6 | 8.0 |
+| Minnesota | 831 | 9.0 | 9.5 | -6 | 8.0 |
+| Texas | 416 | 8.0 | 7.7 | -6 | 8.0 |
+| Missouri | 397 | 7.0 | 7.2 | -6 | 8.0 |
+| Utah | 5,718 | 8.0 | 8.5 | -7 | 9.0 |
+| California | 2,589 | 8.0 | 8.2 | -8 | 10.0 |
+
+- States whose median first login is within 1 hour of Illinois (8:00): 11 of 11
+- U.S. attempts between 00:00 and 04:59: 0
+- All attempts between 00:00 and 04:59: 2,940
+
+| Country | UserName | LoginSuccess | Attempts |
+|---|---|---|---|
+| North Korea | EJeanneau51 | Failure | 2,940 |
+
+- Part 6 re-checked with local-time offsets: 46 of 46 flagged pairs still exceed 60 mph; shortest elapsed time becomes 6.6 h (was 8.1 h); top speed 266.0 mph
+
+Checks that came back normal:
+
+- Failure then success: 187,980 U.S. failures are followed by a success for the same user; median gap 20 s, 92.7% within 60 s (retyped password).
+- U.S. failures from an IP the user never succeeds from: 0 of 246,714
+- Volume spikes (user-day >= 4x the user's median): 787 user-days, 118 users, 177 distinct dates; failure rate 19.0% vs 19.3% on other days; 100.0% of spike days use a single IP
+- Logins before the employee's StartDate: 0
+
+Chart: `charts/first_login_hour_by_state.png`. Detail: `output/first_login_hour_by_state.csv`

@@ -64,6 +64,22 @@ CLOSED_HOLIDAYS = {
 # and after the holiday, excluding any other closed holiday.
 HOLIDAY_BASELINE_WEEKS = 4
 
+# Part 7: standard UTC offsets (hours) for the U.S. states in the log, used to
+# test whether LoginTime is one company clock or each user's local time.
+# Only the differences between states matter, so DST can be ignored.
+STATE_UTC_OFFSET = {
+    "Connecticut": -5, "District of Columbia": -5, "Florida": -5,
+    "Georgia": -5, "Indiana": -5, "Maryland": -5, "Massachusetts": -5,
+    "Michigan": -5, "New Jersey": -5, "New York": -5, "North Carolina": -5,
+    "Ohio": -5, "Pennsylvania": -5, "Virginia": -5, "Delaware": -5,
+    "Illinois": -6, "Iowa": -6, "Kansas": -6, "Minnesota": -6,
+    "Missouri": -6, "Texas": -6, "Wisconsin": -6, "Tennessee": -6,
+    "Colorado": -7, "Utah": -7, "Arizona": -7,
+    "California": -8, "Oregon": -8, "Washington": -8, "Nevada": -8,
+}
+TZ_MIN_USER_DAYS = 300   # states with fewer first-login samples are skipped
+VOLUME_SPIKE_X = 4       # a user-day is a spike at >= 4x the user's median
+
 DAY_ORDER = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday",
              "Saturday", "Sunday"]
 EARTH_RADIUS_MI = 3958.8
@@ -911,6 +927,157 @@ def travel(log, emp, facts):
                  "Detail: `output/distance_flags.csv`\n")
 
 
+# ------------------------------------------------- PART 7: OWN CHECKS -------
+def own_checks(log, emp, facts):
+    """Part 7: timing of logins, plus checks that came back normal.
+
+    Main question: is LoginTime one company clock, or each user's local
+    time? If it were one clock, a New Jersey (UTC-5) worker who starts at
+    8:00 local would show up an hour EARLIER than an Illinois (UTC-6)
+    worker, and a California (UTC-8) worker two hours LATER. If every
+    state's workday starts at the same clock hour, the timestamps are local
+    and the log carries no time zone.
+    """
+    us = log[log["Country"].eq("United States")].copy()
+    us["Hour"] = us["Timestamp"].dt.hour
+    first = (us.groupby(["UserName", "Date", "State"])["Hour"].min()
+               .reset_index(name="FirstHour"))
+    ref = STATE_UTC_OFFSET["Illinois"]
+    by_state = (first.groupby("State")["FirstHour"]
+                     .agg(UserDays="size", MedianFirstHour="median",
+                          MeanFirstHour="mean")
+                     .reset_index())
+    by_state = by_state[by_state["UserDays"] >= TZ_MIN_USER_DAYS].copy()
+    by_state["UTCOffset"] = by_state["State"].map(STATE_UTC_OFFSET)
+    by_state = by_state[by_state["UTCOffset"].notna()]
+    # Expected median if the clock were Central: local 8:00 shifted to CT.
+    il_med = by_state.loc[by_state["State"].eq("Illinois"),
+                          "MedianFirstHour"].iloc[0]
+    by_state["ExpectedIfCentralClock"] = (il_med + ref
+                                          - by_state["UTCOffset"])
+    by_state["MeanFirstHour"] = by_state["MeanFirstHour"].round(2)
+    by_state = by_state.sort_values(["UTCOffset", "UserDays"],
+                                    ascending=[False, False])
+    by_state.to_csv(OUT_DIR / "first_login_hour_by_state.csv", index=False)
+    tz_states = by_state["UTCOffset"].nunique()
+    same_hour = by_state["MedianFirstHour"].between(il_med - 1, il_med + 1)
+
+    # Overnight activity.
+    log_h = log["Timestamp"].dt.hour
+    pre5 = log[log_h < 5]
+    pre5_tab = (pre5.groupby(["Country", "UserName", "LoginSuccess"])
+                    .size().reset_index(name="Attempts"))
+    us_pre5 = int((us["Hour"] < 5).sum())
+
+    # Re-check Part 6 under the local-time reading: shift each flagged
+    # pair's elapsed time by the time-zone difference between its ends.
+    flags = pd.read_csv(OUT_DIR / "distance_flags.csv")
+    if not flags.empty:
+        off_prev = flags["PrevState"].map(STATE_UTC_OFFSET)
+        off_cur = flags["State"].map(STATE_UTC_OFFSET)
+        flags["HoursIfLocal"] = flags["HoursElapsed"] + (off_prev - off_cur)
+        flags["MPHIfLocal"] = flags["Miles"] / flags["HoursIfLocal"]
+        still = int((flags["MPHIfLocal"] > TRAVEL_MAX_MPH).sum())
+
+    # Checks that came back normal ----------------------------------------
+    s = us.sort_values(["UserName", "Timestamp", "LogEntry"])
+    nxt_ok = s.groupby("UserName")["Success"].shift(-1)
+    gap = (s.groupby("UserName")["Timestamp"].shift(-1)
+           - s["Timestamp"]).dt.total_seconds()
+    f2s = gap[(~s["Success"]) & (nxt_ok == True)]
+    succ_ips = us[us["Success"]].groupby("UserName")["IPAddress"].agg(set)
+    fails = us[~us["Success"]]
+    unknown_ip_fails = sum(ip not in succ_ips.get(u, set()) for u, ip in
+                           zip(fails["UserName"], fails["IPAddress"]))
+    dd = (us.groupby(["UserName", "Date"])
+            .agg(n=("Success", "size"), fails=("Success",
+                                               lambda x: (~x).sum()),
+                 ips=("IPAddress", "nunique"))
+            .reset_index())
+    dd["ratio"] = dd["n"] / dd.groupby("UserName")["n"].transform("median")
+    spk = dd[dd["ratio"] >= VOLUME_SPIKE_X]
+    norm = dd[dd["ratio"] < VOLUME_SPIKE_X]
+    m = log.merge(emp[["UserName", "StartDate"]], on="UserName", how="inner")
+    pre_hire = int((m["Date"] < m["StartDate"]).sum())
+
+    # Chart: first-login hour by state, observed vs. what one Central
+    # clock would show. Overlapping observed points = local timestamps.
+    fig, ax = plt.subplots(figsize=(10, 5.5))
+    y = np.arange(len(by_state))
+    ax.scatter(by_state["ExpectedIfCentralClock"], y, marker="o",
+               facecolors="none", edgecolors="#C44E52", s=90, lw=1.5,
+               label="Expected if LoginTime were one Central-time clock",
+               zorder=3)
+    ax.scatter(by_state["MedianFirstHour"], y, color="#4C72B0", s=60,
+               label="Observed median first login of the day", zorder=4)
+    for yi, (o, e) in enumerate(zip(by_state["MedianFirstHour"],
+                                    by_state["ExpectedIfCentralClock"])):
+        if o != e:
+            ax.annotate("", xy=(e, yi), xytext=(o, yi),
+                        arrowprops=dict(arrowstyle="->", color="#C44E52",
+                                        lw=0.8, alpha=0.6))
+    ax.set_yticks(y, [f"{r.State} (UTC{int(r.UTCOffset):+d}, "
+                      f"{r.UserDays:,} user-days)"
+                      for r in by_state.itertuples()])
+    ax.set_xticks(range(4, 13), [f"{h:02d}:00" for h in range(4, 13)])
+    ax.set_xlim(4.5, 11.5)
+    ax.invert_yaxis()
+    ax.grid(axis="x", alpha=0.3)
+    ax.set_xlabel("Hour of first login attempt each user-day (log clock)")
+    ax.set_title("First login of the day by state: every time zone starts "
+                 "at ~08:00,\nso LoginTime looks like local time, not one "
+                 "company clock", fontsize=11)
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.12), ncol=2,
+              fontsize=8, frameon=False)
+    fig.tight_layout()
+    fig.savefig(CHART_DIR / "first_login_hour_by_state.png", dpi=150)
+    plt.close(fig)
+
+    facts.append("\n## Part 7 - Own checks: timing and the log's clock\n\n")
+    facts.append(
+        f"Test: for each U.S. user-day, take the hour of the first login "
+        f"attempt and compare the median across states in {tz_states} "
+        f"time zones (states with {TZ_MIN_USER_DAYS}+ user-days). If "
+        f"LoginTime were one clock, the medians would differ by the "
+        f"time-zone gap.\n\n")
+    facts.append(md_table(by_state))
+    facts.append(
+        f"\n- States whose median first login is within 1 hour of "
+        f"Illinois ({il_med:.0f}:00): {int(same_hour.sum())} of "
+        f"{len(by_state)}\n")
+    facts.append(f"- U.S. attempts between 00:00 and 04:59: {us_pre5:,}\n")
+    facts.append(f"- All attempts between 00:00 and 04:59: {len(pre5):,}\n\n")
+    if len(pre5):
+        facts.append(md_table(pre5_tab))
+    if not flags.empty:
+        facts.append(
+            f"\n- Part 6 re-checked with local-time offsets: "
+            f"{still:,} of {len(flags):,} flagged pairs still exceed "
+            f"{TRAVEL_MAX_MPH} mph; shortest elapsed time becomes "
+            f"{flags['HoursIfLocal'].min():.1f} h (was "
+            f"{flags['HoursElapsed'].min():.1f} h); top speed "
+            f"{flags['MPHIfLocal'].max():,.1f} mph\n")
+    facts.append("\nChecks that came back normal:\n\n")
+    facts.append(
+        f"- Failure then success: {len(f2s):,} U.S. failures are followed "
+        f"by a success for the same user; median gap "
+        f"{f2s.median():.0f} s, {(f2s <= 60).mean():.1%} within 60 s "
+        f"(retyped password).\n")
+    facts.append(
+        f"- U.S. failures from an IP the user never succeeds from: "
+        f"{unknown_ip_fails:,} of {len(fails):,}\n")
+    facts.append(
+        f"- Volume spikes (user-day >= {VOLUME_SPIKE_X}x the user's median): "
+        f"{len(spk):,} user-days, {spk['UserName'].nunique()} users, "
+        f"{spk['Date'].nunique()} distinct dates; failure rate "
+        f"{spk['fails'].sum() / spk['n'].sum():.1%} vs "
+        f"{norm['fails'].sum() / norm['n'].sum():.1%} on other days; "
+        f"{(spk['ips'] == 1).mean():.1%} of spike days use a single IP\n")
+    facts.append(f"- Logins before the employee's StartDate: {pre_hire:,}\n")
+    facts.append("\nChart: `charts/first_login_hour_by_state.png`. Detail: "
+                 "`output/first_login_hour_by_state.csv`\n")
+
+
 # ------------------------------------------------------------------ MAIN ----
 def main():
     OUT_DIR.mkdir(exist_ok=True)
@@ -936,6 +1103,7 @@ def main():
     missing_records(log, emp, facts)
     holidays(log, facts)
     travel(log, emp, facts)
+    own_checks(log, emp, facts)
 
     FACTS_PATH.write_text("".join(facts))
     print(f"Wrote {FACTS_PATH.name}, {OUT_DIR.name}/, {CHART_DIR.name}/")
