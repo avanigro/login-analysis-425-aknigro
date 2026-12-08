@@ -39,11 +39,17 @@ AS_OF_DATE = None
 # login is at least this many days before AS_OF_DATE, or it never logged in.
 INACTIVE_DAYS = 30
 
-# Impossible travel: flag consecutive successful logins by the same user
-# whose implied speed exceeds SPEED_MPH, ignoring hops shorter than
-# MIN_DISTANCE_MI (lat/long are approximate, so short hops are noise).
-SPEED_MPH = 500
-MIN_DISTANCE_MI = 100
+# Travel test (U.S. logins only). For each user, compare every login attempt
+# with that user's previous U.S. attempt. Flag the pair when the two places
+# are at least TRAVEL_MIN_MILES apart AND the implied ground speed is above
+# TRAVEL_MAX_MPH, i.e. the trip could not have been driven in the time
+# available. Shorter hops are ignored because IP geolocation is approximate.
+TRAVEL_MIN_MILES = 100
+TRAVEL_MAX_MPH = 60
+# IP-geolocation fallback point (geographic centre of the U.S., "Kansas").
+# A login placed here has an UNKNOWN location, so pairs touching it are not
+# tested for distance; they are counted separately.
+GEO_PLACEHOLDER = (38.0, -97.0)
 
 # Days the company is CLOSED (per the engagement policy). Only these four are
 # tested; other federal holidays (Juneteenth, Columbus Day, Veterans Day) are
@@ -729,64 +735,180 @@ def holidays(log, facts):
 
 # ----------------------------------------------------- PART 6: TRAVEL -------
 def travel(log, emp, facts):
-    s = (log[log["Success"]]
-         .sort_values(["UserName", "Timestamp", "LogEntry"])
-         [["LogEntry", "UserName", "Timestamp", "IPAddress", "Latitude",
-           "Longitude", "State", "Country"]]
-         .reset_index(drop=True))
-    prev = s.groupby("UserName").shift(1)
-    pairs = s.join(prev.add_prefix("Prev"))
+    """Distance vs. elapsed time between each user's consecutive U.S. logins.
+
+    Expectation: someone can only log in from a new place if they had time to
+    get there. Locations within TRAVEL_MIN_MILES are treated as the same area
+    (geolocation noise, commuting). Beyond that, a trip faster than
+    TRAVEL_MAX_MPH door to door cannot be driven and needs a flight, so the
+    pair is flagged for follow-up.
+    """
+    us = (log[log["Country"].eq("United States")]
+          .sort_values(["UserName", "Timestamp", "LogEntry"])
+          [["LogEntry", "UserName", "Date", "Timestamp", "LoginSuccess",
+            "IPAddress", "State", "Latitude", "Longitude"]]
+          .reset_index(drop=True))
+    us["Placeholder"] = (us["Latitude"].eq(GEO_PLACEHOLDER[0])
+                         & us["Longitude"].eq(GEO_PLACEHOLDER[1]))
+    prev = us.groupby("UserName").shift(1)
+    pairs = us.join(prev.add_prefix("Prev"))
     pairs = pairs[pairs["PrevTimestamp"].notna()].copy()
+    pairs["PrevPlaceholder"] = pairs["PrevPlaceholder"].astype(bool)
     pairs["Miles"] = haversine_mi(pairs["PrevLatitude"], pairs["PrevLongitude"],
                                   pairs["Latitude"], pairs["Longitude"])
-    pairs["Hours"] = ((pairs["Timestamp"] - pairs["PrevTimestamp"])
-                      .dt.total_seconds() / 3600)
-    pairs["MPH"] = np.where(pairs["Hours"] > 0,
-                            pairs["Miles"] / pairs["Hours"].where(
-                                pairs["Hours"] > 0),
-                            np.inf)
-    flagged = pairs[(pairs["Miles"] >= MIN_DISTANCE_MI)
-                    & (pairs["MPH"] > SPEED_MPH)].copy()
-    flagged = flagged.sort_values("MPH", ascending=False)
-    cols = ["UserName", "PrevLogEntry", "PrevTimestamp", "PrevState",
-            "PrevCountry", "LogEntry", "Timestamp", "State", "Country",
-            "Miles", "Hours", "MPH"]
-    flagged[cols].to_csv(OUT_DIR / "impossible_travel.csv", index=False)
+    pairs["HoursElapsed"] = ((pairs["Timestamp"] - pairs["PrevTimestamp"])
+                             .dt.total_seconds() / 3600)
+    # Same-second pairs: speed is infinite if the places differ, else null.
+    pairs["ImpliedMPH"] = pairs["Miles"] / pairs["HoursElapsed"].where(
+        pairs["HoursElapsed"] > 0)
+    pairs.loc[(pairs["HoursElapsed"] == 0) & (pairs["Miles"] > 0),
+              "ImpliedMPH"] = np.inf
+    pairs["SameDay"] = pairs["Date"].eq(pairs["PrevDate"])
+    unknown = pairs["Placeholder"] | pairs["PrevPlaceholder"]
+    tested = pairs[~unknown]
+    flagged = tested[(tested["Miles"] >= TRAVEL_MIN_MILES)
+                     & (tested["ImpliedMPH"] > TRAVEL_MAX_MPH)].copy()
 
-    by_user = (flagged.groupby("UserName")
-                      .agg(Pairs=("MPH", "size"),
-                           MaxMiles=("Miles", "max"),
-                           Countries=("Country",
-                                      lambda c: ", ".join(sorted(set(c)))))
-                      .sort_values("Pairs", ascending=False)
-                      .reset_index())
-    route = (flagged.assign(Route=flagged["PrevCountry"] + " -> "
-                            + flagged["Country"])
-                    ["Route"].value_counts().rename_axis("Route")
-                    .reset_index(name="Pairs"))
+    long_hops = (tested[tested["Miles"] >= TRAVEL_MIN_MILES]
+                 .groupby("UserName").size())
+    flagged["UserFlaggedPairs"] = flagged["UserName"].map(
+        flagged.groupby("UserName").size())
+    flagged["UserLongHops"] = flagged["UserName"].map(long_hops)
+    flagged["MinDriveHours"] = flagged["Miles"] / TRAVEL_MAX_MPH
+    flagged["FlagReason"] = flagged.apply(
+        lambda r: (f"{r.Miles:,.0f} mi in {r.HoursElapsed:.1f} h = "
+                   f"{r.ImpliedMPH:,.0f} mph (> {TRAVEL_MAX_MPH} mph, "
+                   f"needs >= {r.MinDriveHours:.1f} h by road)"), axis=1)
+    flagged = flagged.merge(emp[["UserName", "FirstName", "LastName"]],
+                            on="UserName", how="left")
+    flagged = flagged.sort_values(["UserName", "Timestamp", "LogEntry"])
+    out = pd.DataFrame({
+        "UserName": flagged["UserName"],
+        "FirstName": flagged["FirstName"],
+        "LastName": flagged["LastName"],
+        "PrevLogEntry": flagged["PrevLogEntry"].astype(int),
+        "PrevDate": fmt_date(flagged["PrevTimestamp"]),
+        "PrevTime": flagged["PrevTimestamp"].dt.strftime("%H:%M:%S"),
+        "PrevResult": flagged["PrevLoginSuccess"],
+        "PrevIPAddress": flagged["PrevIPAddress"],
+        "PrevState": flagged["PrevState"],
+        "PrevLatitude": flagged["PrevLatitude"],
+        "PrevLongitude": flagged["PrevLongitude"],
+        "LogEntry": flagged["LogEntry"],
+        "Date": fmt_date(flagged["Timestamp"]),
+        "Time": flagged["Timestamp"].dt.strftime("%H:%M:%S"),
+        "Result": flagged["LoginSuccess"],
+        "IPAddress": flagged["IPAddress"],
+        "State": flagged["State"],
+        "Latitude": flagged["Latitude"],
+        "Longitude": flagged["Longitude"],
+        "Miles": flagged["Miles"].round(1),
+        "HoursElapsed": flagged["HoursElapsed"].round(2),
+        "ImpliedMPH": flagged["ImpliedMPH"].round(1),
+        "MinDriveHours": flagged["MinDriveHours"].round(1),
+        "SameDay": flagged["SameDay"],
+        "UserFlaggedPairs": flagged["UserFlaggedPairs"],
+        "UserLongHops": flagged["UserLongHops"],
+        "FlagReason": flagged["FlagReason"],
+    })
+    out.to_csv(OUT_DIR / "distance_flags.csv", index=False)
+    for old in ("impossible_travel.csv",):
+        (OUT_DIR / old).unlink(missing_ok=True)
 
-    show = flagged[cols].copy()
-    show["MPH"] = show["MPH"].map(
-        lambda v: "same second" if np.isinf(v) else f"{v:,.0f}")
-    show["Hours"] = show["Hours"].round(3)
+    # Chart: every U.S. pair that changed location, log-log, so constant
+    # speeds are straight diagonals. Ordinary pairs (grey) sit below the
+    # speed line; flagged pairs (red) sit above it and right of the floor.
+    moved = tested[tested["Miles"] > 0]
+    fig, ax = plt.subplots(figsize=(10, 6.5))
+    ax.scatter(moved["HoursElapsed"].clip(lower=1 / 60), moved["Miles"],
+               s=4, color="#B0B0B0", alpha=0.35, lw=0,
+               label=f"Not flagged ({len(moved):,} pairs that changed place)")
+    if not flagged.empty:
+        ax.scatter(flagged["HoursElapsed"], flagged["Miles"], s=28,
+                   color="#C44E52", edgecolor="black", lw=0.4, zorder=3,
+                   label=f"Flagged ({len(flagged):,} pairs)")
+    xs = np.logspace(np.log10(1 / 60), np.log10(
+        max(moved["HoursElapsed"].max(), 24) * 1.2), 200)
+    ax.plot(xs, xs * TRAVEL_MAX_MPH, color="#C44E52", ls="--", lw=1.2,
+            label=f"{TRAVEL_MAX_MPH} mph (faster = cannot be driven)")
+    ax.plot(xs, xs * 500, color="black", ls=":", lw=1,
+            label="500 mph (faster = not even by plane)")
+    ax.axhline(TRAVEL_MIN_MILES, color="#4C72B0", ls="--", lw=1,
+               label=f"{TRAVEL_MIN_MILES} mi floor (below = same area)")
+    ax.set_xscale("log")
+    ax.set_yscale("log")
+    ax.set_ylim(0.05, 5000)
+    ax.set_xlabel("Hours since the user's previous U.S. login (log scale)")
+    ax.set_ylabel("Miles from the previous login (log scale)")
+    ax.set_title("Distance vs. time between consecutive U.S. logins")
+    ax.legend(loc="lower right", fontsize=8, markerscale=2.5)
+    fig.tight_layout()
+    fig.savefig(CHART_DIR / "distance_vs_time.png", dpi=150)
+    plt.close(fig)
 
-    facts.append("\n## Part 6 - Travel distance (impossible travel)\n\n")
-    facts.append(f"Rule: consecutive successful logins by the same user, "
-                 f"at least {MIN_DISTANCE_MI} miles apart (great-circle), "
-                 f"with implied speed above {SPEED_MPH} mph. Same-second "
-                 f"pairs that are {MIN_DISTANCE_MI}+ miles apart count as "
-                 f"infinite speed.\n\n")
-    facts.append(f"- Consecutive successful-login pairs tested: "
-                 f"{len(pairs):,}\n")
-    facts.append(f"- Pairs flagged: {len(flagged):,}\n")
+    by_user = (out.groupby(["UserName", "FirstName", "LastName"],
+                           dropna=False)
+                  .agg(FlaggedPairs=("Miles", "size"),
+                       LongHops=("UserLongHops", "first"),
+                       States=("State", lambda c: " / ".join(sorted(set(c)))),
+                       MedianMiles=("Miles", "median"),
+                       MinHours=("HoursElapsed", "min"),
+                       MaxMPH=("ImpliedMPH", "max"))
+                  .reset_index())
+    long_users = (tested[tested["Miles"] >= TRAVEL_MIN_MILES]
+                  .groupby("UserName")
+                  .agg(LongHops=("Miles", "size"),
+                       MedianMiles=("Miles", "median"),
+                       MinHours=("HoursElapsed", "min"),
+                       MaxMPH=("ImpliedMPH", "max"),
+                       SameDayHops=("SameDay", "sum"))
+                  .round(1).sort_values("LongHops", ascending=False)
+                  .reset_index())
+    ph = pairs[unknown]
+
+    facts.append("\n## Part 6 - Travel distance (U.S. logins only)\n\n")
+    facts.append(
+        f"Method: keep only U.S. login attempts (success or failure), sort "
+        f"each user's attempts by time, and compare each with the user's "
+        f"previous U.S. attempt. Distance = great-circle (haversine) miles "
+        f"between the two lat/long points.\n\n"
+        f"Rule: flag a pair if it is at least {TRAVEL_MIN_MILES} miles apart "
+        f"AND the implied speed (miles / hours elapsed) is above "
+        f"{TRAVEL_MAX_MPH} mph, i.e. the person could not have driven there "
+        f"in the time available.\n\n"
+        f"Excluded: pairs where either login sits at "
+        f"{GEO_PLACEHOLDER}, the IP-geolocation fallback point for "
+        f"'somewhere in the U.S.' (location unknown, not Kansas).\n\n")
+    facts.append(f"- U.S. login attempts: {len(us):,}\n")
+    facts.append(f"- Consecutive U.S. pairs: {len(pairs):,}\n")
+    facts.append(f"- Pairs excluded (unknown location): {len(ph):,} "
+                 f"({ph['UserName'].nunique()} users; "
+                 f"{int(us['Placeholder'].sum()):,} attempts at the "
+                 f"fallback point)\n")
+    facts.append(f"- Pairs tested: {len(tested):,}\n")
+    facts.append(f"- Pairs that changed location at all: {len(moved):,}; "
+                 f"of those on the same calendar day: "
+                 f"{int(moved['SameDay'].sum()):,}\n")
+    facts.append(f"- Pairs {TRAVEL_MIN_MILES}+ miles apart: "
+                 f"{int(long_hops.sum()):,} ({len(long_hops)} users); "
+                 f"fastest implied speed "
+                 f"{tested.loc[tested['Miles'] >= TRAVEL_MIN_MILES, 'ImpliedMPH'].max():,.1f} mph\n")
+    facts.append(f"- **Pairs flagged: {len(out):,}**\n")
+    facts.append(f"- **Flagged pairs on the same day: "
+                 f"{int(out['SameDay'].sum()):,}**\n")
     facts.append(f"- Users with a flagged pair: {by_user.shape[0]:,}\n\n")
-    facts.append("Flagged pairs by route (top 10):\n\n")
-    facts.append(md_table(route, max_rows=10))
-    facts.append("\nUsers with the most flagged pairs (top 10):\n\n")
-    facts.append(md_table(by_user, max_rows=10))
+    facts.append("Flagged pairs by user:\n\n")
+    facts.append(md_table(by_user.round(1)))
+    facts.append(f"\nAll users with {TRAVEL_MIN_MILES}+ mile hops "
+                 f"(flagged or not):\n\n")
+    facts.append(md_table(long_users))
     facts.append("\nFastest flagged pairs (top 10):\n\n")
-    facts.append(md_table(show, max_rows=10))
-    facts.append("\nDetail: `output/impossible_travel.csv`\n")
+    facts.append(md_table(out.sort_values("ImpliedMPH", ascending=False)
+                          [["UserName", "PrevDate", "PrevTime", "PrevState",
+                            "Date", "Time", "State", "Result", "Miles",
+                            "HoursElapsed", "ImpliedMPH"]], max_rows=10))
+    facts.append("\nChart: `charts/distance_vs_time.png`. "
+                 "Detail: `output/distance_flags.csv`\n")
 
 
 # ------------------------------------------------------------------ MAIN ----

@@ -4892,24 +4892,58 @@ Baseline: mean attempts on the same weekday in the 4 weeks before and after each
 
 Charts: `charts/holiday_vs_baseline.png`, `charts/logins_by_date.png`. Detail: `output/holiday_summary.csv`, `output/logins_by_date.csv`
 
-## Part 6 - Travel distance (impossible travel)
+## Part 6 - Travel distance (U.S. logins only)
 
-Rule: consecutive successful logins by the same user, at least 100 miles apart (great-circle), with implied speed above 500 mph. Same-second pairs that are 100+ miles apart count as infinite speed.
+Method: keep only U.S. login attempts (success or failure), sort each user's attempts by time, and compare each with the user's previous U.S. attempt. Distance = great-circle (haversine) miles between the two lat/long points.
 
-- Consecutive successful-login pairs tested: 1,035,274
-- Pairs flagged: 0
-- Users with a flagged pair: 0
+Rule: flag a pair if it is at least 100 miles apart AND the implied speed (miles / hours elapsed) is above 60 mph, i.e. the person could not have driven there in the time available.
 
-Flagged pairs by route (top 10):
+Excluded: pairs where either login sits at (38.0, -97.0), the IP-geolocation fallback point for 'somewhere in the U.S.' (location unknown, not Kansas).
 
-_(none)_
+- U.S. login attempts: 1,282,459
+- Consecutive U.S. pairs: 1,281,988
+- Pairs excluded (unknown location): 21,136 (12 users; 20,814 attempts at the fallback point)
+- Pairs tested: 1,260,852
+- Pairs that changed location at all: 40,545; of those on the same calendar day: 0
+- Pairs 100+ miles apart: 292 (10 users); fastest implied speed 219.4 mph
+- **Pairs flagged: 46**
+- **Flagged pairs on the same day: 0**
+- Users with a flagged pair: 1
 
-Users with the most flagged pairs (top 10):
+Flagged pairs by user:
 
-_(none)_
+| UserName | FirstName | LastName | FlaggedPairs | LongHops | States | MedianMiles | MinHours | MaxMPH |
+|---|---|---|---|---|---|---|---|---|
+| MPiddlesden66 | Marney | Piddlesden | 46 | 67 | California / Illinois | 1,782.4 | 8.1 | 219.4 |
+
+All users with 100+ mile hops (flagged or not):
+
+| UserName | LongHops | MedianMiles | MinHours | MaxMPH | SameDayHops |
+|---|---|---|---|---|---|
+| MPiddlesden66 | 67 | 1,782.4 | 8.1 | 219.4 | 0 |
+| ETupman99 | 58 | 125.9 | 12.2 | 10.5 | 0 |
+| JMatskevich81 | 48 | 135.9 | 15.6 | 9.0 | 0 |
+| LMartin52 | 28 | 129.0 | 10.5 | 12.3 | 0 |
+| TPavie3 | 23 | 129.0 | 9.8 | 13.2 | 0 |
+| JLeedes85 | 22 | 125.3 | 9.9 | 13.2 | 0 |
+| BMillan66 | 18 | 274.7 | 12.3 | 22.0 | 0 |
+| ABruckmann49 | 10 | 274.7 | 14.0 | 19.6 | 0 |
+| JHulburt56 | 10 | 274.2 | 7.9 | 34.6 | 0 |
+| ESkeech74 | 8 | 274.7 | 10.9 | 25.2 | 0 |
 
 Fastest flagged pairs (top 10):
 
-_(none)_
+| UserName | PrevDate | PrevTime | PrevState | Date | Time | State | Result | Miles | HoursElapsed | ImpliedMPH |
+|---|---|---|---|---|---|---|---|---|---|---|
+| MPiddlesden66 | 2022-06-16 | 23:46:07 | Illinois | 2022-06-17 | 07:53:28 | California | Failure | 1,782.4 | 8.1 | 219.4 |
+| MPiddlesden66 | 2022-06-13 | 23:10:54 | California | 2022-06-14 | 07:49:18 | Illinois | Success | 1,766.3 | 8.6 | 204.4 |
+| MPiddlesden66 | 2022-08-03 | 22:50:47 | California | 2022-08-04 | 08:05:35 | Illinois | Success | 1,765.1 | 9.2 | 190.9 |
+| MPiddlesden66 | 2022-11-16 | 22:32:23 | California | 2022-11-17 | 07:55:40 | Illinois | Success | 1,788.4 | 9.4 | 190.5 |
+| MPiddlesden66 | 2022-09-06 | 22:21:11 | California | 2022-09-07 | 07:51:38 | Illinois | Success | 1,782.4 | 9.5 | 187.5 |
+| MPiddlesden66 | 2022-11-01 | 21:46:06 | California | 2022-11-02 | 07:54:56 | Illinois | Failure | 1,765.1 | 10.2 | 173.9 |
+| MPiddlesden66 | 2022-10-04 | 21:36:28 | California | 2022-10-05 | 07:49:49 | Illinois | Failure | 1,761.9 | 10.2 | 172.4 |
+| MPiddlesden66 | 2022-11-15 | 21:37:44 | Illinois | 2022-11-16 | 07:59:25 | California | Success | 1,782.4 | 10.4 | 172.0 |
+| MPiddlesden66 | 2022-09-20 | 21:18:02 | Illinois | 2022-09-21 | 07:53:04 | California | Success | 1,782.4 | 10.6 | 168.4 |
+| MPiddlesden66 | 2022-11-14 | 20:59:35 | California | 2022-11-15 | 07:54:35 | Illinois | Failure | 1,782.4 | 10.9 | 163.3 |
 
-Detail: `output/impossible_travel.csv`
+Chart: `charts/distance_vs_time.png`. Detail: `output/distance_flags.csv`
