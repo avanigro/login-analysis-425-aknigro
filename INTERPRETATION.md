@@ -1,16 +1,16 @@
 # Findings and Interpretation
 
-**Course/NetID:** [fill in, e.g. "ACC 625, jsmith22"]
+**Course/NetID:** aknigro, 425
 
 This file is entirely yours — `bot.py` never reads or writes it. `FACTS.md`, the CSVs, and the charts are the computed half of this lab; this file is the judgment half. Replace every bracketed placeholder below with your actual answer. A few sentences per item is normally enough.
 
 ## Part 2 — Logins by day of week
 
-[Does the day-of-week pattern make sense? Does the chart make anything easier to see than the numbers alone?]  Yes, the pattern makes sense since it more likely that people are trying to log in during the weekday rather than the weekend. It a lot easier to understand in the chart since it provides a visual image rather than a bunch of numbers.
+ Yes, the pattern makes sense since it more likely that people are trying to log in during the weekday rather than the weekend. It a lot easier to understand in the chart since it provides a visual image rather than a bunch of numbers.
 
 ## Part 3 — The failure-rate list
 
-[What did you notice at the very top of the username failure-rate ranking, and why is it suspicious?]  The user at the top of the username failure is the admin. This is suspicious because they had 100% failure, meaning it could be someone trying to break in.
+The user at the top of the username failure is the admin. This is suspicious because they had 100% failure, meaning it could be someone trying to break in.
 
 **Post-termination logins:** There were 4,595 logins (3,413 succeeded, 1,182 failed) dated at least one day after the employee's EndDate, spread across 5 terminated employees. Four of them left between September 28 and November 22, 2022 and their logins continued into November 29–30, 2022; the fifth, Kameko Mathwen, has an EndDate of September 14, 2013 and accounts for 3,255 of these logins between May 2 and November 30, 2022.
 
@@ -22,18 +22,17 @@ This file is entirely yours — `bot.py` never reads or writes it. `FACTS.md`, t
 
 Your candidate and one-sentence reasoning:
 Debor Elson because they had the greatest number of gaps.
-[Your answer and reasoning.]
+
 
 The agent's take:
 - Agent's answer: Who most likely deleted them: DSketch54 (David Sketch)
 DSketch54 is a current employee (hired 2017-09-21, no EndDate). The deleted rows look like his own logins, and the person with the most reason to remove someone's login records is that person.
-- Do you agree? [yes/no, and why or why not] Yes, I think this is accurate as the most deleted rows is most likely an indicator for deleting the records.
+- Do you agree? Yes, I think this is accurate as the most deleted rows is most likely an indicator for deleting the records.
 
 ## Part 5 — Holidays
 
 Your baseline/expectation and what the bot found:
 The baseline show the average attempts on a weekday before and after a holiday. It found that on days that the company was closed there were no logins because it was a holiday. However, there were more attempts than normal on Independence day even though the office was closed. It computed how many missed attempts there were and located where most of the attempts were.
-[What did you expect, and what did the bot compute?]
 
 The agent's take:
 - Agent's answer: Independence Day (Monday, July 4) is the one that doesn't match. It had 8,533 attempts against a baseline of 8,218, about 104% of a normal Monday. The other three holidays were around 2% of normal: Memorial Day 164, Labor Day 169 and Thanksgiving 180.
@@ -52,4 +51,4 @@ The agent's take:
 
 ## Part 7 — What we found on our own
 I looked at the login times and if they are at the employees local time or if the log does not have a time zone. I found that the time stamps are all local and agree with normal times. It is not worth escalating, just check with IT to confirm time zones are connected to users device to confirm control is accurate.
-[What did you look for? What (if anything) did you find? Do you think it's worth escalating? What's one additional check that would help you decide?]
+
