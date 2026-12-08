@@ -4877,23 +4877,20 @@ Detail: `output/missing_logentry_gaps.csv`, `output/users_adjacent_to_gaps.csv`,
 
 ## Part 5 - Holidays
 
-Baseline: average attempts on the same weekday across all non-holiday dates in the period.
+Closed holidays tested: Memorial Day (2022-05-30), Independence Day (2022-07-04), Labor Day (2022-09-05), Thanksgiving (2022-11-24).
 
-- Average attempts per non-holiday weekday: 8,060.7
-- Average attempts per weekend day: 1,347.3
+Baseline: mean attempts on the same weekday in the 4 weeks before and after each holiday (other closed holidays excluded; fewer days where the log period ends). Expectation: far below the baseline, at or below an average weekend day (1,347.3 attempts).
 
-| Date | Holiday | Day | Attempts | Successes | SameWeekdayAvg | VsBaseline |
-|---|---|---|---|---|---|---|
-| 2022-05-30 | Memorial Day | Monday | 164 | 134 | 8,087.3 | -98.0% |
-| 2022-06-20 | Juneteenth (observed) | Monday | 8,448 | 6,825 | 8,087.3 | +4.5% |
-| 2022-07-04 | Independence Day | Monday | 8,533 | 75 | 8,087.3 | +5.5% |
-| 2022-09-05 | Labor Day | Monday | 169 | 139 | 8,087.3 | -97.9% |
-| 2022-10-10 | Columbus Day | Monday | 7,936 | 6,361 | 8,087.3 | -1.9% |
-| 2022-11-11 | Veterans Day | Friday | 8,040 | 6,489 | 8,021.9 | +0.2% |
-| 2022-11-24 | Thanksgiving | Thursday | 180 | 139 | 8,003.7 | -97.8% |
-| 2022-11-25 | Day after Thanksgiving | Friday | 7,722 | 6,265 | 8,021.9 | -3.7% |
+| Date | Holiday | Day | ActualAttempts | ActualSuccesses | ActualFailures | BaselineAttempts | BaselineDaysUsed | PctOfBaseline | NonUSAttempts | TopUser | TopUserAttempts |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 2022-05-30 | Memorial Day | Monday | 164 | 134 | 30 | 8,221.9 | 8 | 2.0 | 0 | JMace47 | 6 |
+| 2022-07-04 | Independence Day | Monday | 8,533 | 75 | 8,458 | 8,218.4 | 8 | 103.8 | 8,444 | EJeanneau51 | 8,445 |
+| 2022-09-05 | Labor Day | Monday | 169 | 139 | 30 | 7,943.0 | 8 | 2.1 | 0 | SBenito53 | 5 |
+| 2022-11-24 | Thanksgiving | Thursday | 180 | 139 | 41 | 8,453.0 | 4 | 2.1 | 0 | GWhitelock12 | 5 |
 
-Chart: `charts/logins_by_date.png`. Detail: `output/holiday_logins.csv`, `output/logins_by_date.csv`
+- Independence Day: 8,444 of 8,533 attempts came from outside the US (0 succeeded). Top username EJeanneau51 had 8,445 attempts. US-only attempts: 89 (1.1% of baseline).
+
+Charts: `charts/holiday_vs_baseline.png`, `charts/logins_by_date.png`. Detail: `output/holiday_summary.csv`, `output/logins_by_date.csv`
 
 ## Part 6 - Travel distance (impossible travel)
 
